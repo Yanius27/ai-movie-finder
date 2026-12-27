@@ -1,10 +1,9 @@
 import "dotenv/config";
-import { embedMany } from "ai";
 import { db } from "./index";
 import { movies, NewMovie } from "./schema";
-import { embeddingModel } from "@/lib/ai";
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY;
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 const PAGES_TO_FETCH = 5;
 
 interface TMDBMovie {
@@ -15,6 +14,10 @@ interface TMDBMovie {
   poster_path: string | null;
   release_date: string;
   vote_average: number;
+}
+
+interface EmbeddingResponse {
+  data: { embedding: number[] }[];
 }
 
 async function fetchGenres(): Promise<Map<number, string>> {
@@ -46,8 +49,35 @@ async function fetchPopularMovies(page: number): Promise<TMDBMovie[]> {
   return data.results;
 }
 
+async function generateEmbedding(text: string): Promise<number[]> {
+  const response = await fetch("https://openrouter.ai/api/v1/embeddings", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "http://localhost:3000",
+      "X-Title": "AI Movie Finder",
+    },
+    body: JSON.stringify({
+      model: "openai/text-embedding-3-small",
+      input: [text],
+      encoding_format: "float",
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(
+      `OpenRouter embedding error (${response.status}): ${errorText}`,
+    );
+  }
+
+  const data = (await response.json()) as EmbeddingResponse;
+  return data.data[0].embedding;
+}
+
 async function seed() {
-  if (!TMDB_API_KEY || !process.env.OPENROUTER_API_KEY) {
+  if (!TMDB_API_KEY || !OPENROUTER_API_KEY) {
     throw new Error("Проверь наличие TMDB_API_KEY и OPENROUTER_API_KEY в .env");
   }
 
@@ -84,12 +114,21 @@ async function seed() {
 
   console.log("3. Генерируем векторные эмбеддинги через OpenRouter...");
 
-  const { embeddings } = await embedMany({
-    model: embeddingModel,
-    values: textToEmbed,
-  });
+  const embeddings: number[][] = [];
+  for (let i = 0; i < textToEmbed.length; i += 20) {
+    const batch = textToEmbed.slice(i, i + 20);
+    const batchResults = await Promise.all(
+      batch.map((text) => generateEmbedding(text)),
+    );
+    embeddings.push(...batchResults);
+    console.log(
+      `   ...обработано ${Math.min(i + 20, textToEmbed.length)} из ${textToEmbed.length}`,
+    );
+  }
 
-  console.log("4. Сохраняем фильмы и векторы в PostgreSQL...");
+  console.log("4. Удаляем старые данные и сохраняем новые...");
+
+  await db.delete(movies);
 
   const recordsToInsert: NewMovie[] = validMovies.map((m, index) => ({
     tmdbId: m.id,

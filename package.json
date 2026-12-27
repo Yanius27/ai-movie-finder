@@ -6,13 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "pnpm studio": "pnpm exec drizzle-kit studio"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.141",
     "ai": "^7.1.15",
     "dotenv": "^18.0.10",
-    "drizzle-orm": "^0.45.4",
+    "drizzle-orm": "0.43.1",
     "next": "16.5.3",
     "postgres": "^4.3.0",
     "react": "19.3.1",

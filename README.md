@@ -1,36 +1,107 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Movie Finder 🎬
 
-## Getting Started
+Семантический поиск фильмов на основе AI. Проект использует векторные эмбеддинги и pgvector для поиска фильмов по смыслу, а не по ключевым словам.
 
-First, run the development server:
+## Стек технологий
+
+- **Next.js 16** — React-фреймворк
+- **PostgreSQL + pgvector** — база данных с поддержкой векторного поиска
+- **Drizzle ORM** — TypeSafe ORM для работы с БД
+- **OpenRouter** — API для генерации эмбеддингов и chat-запросов (text-embedding-3-small)
+- **TMDB API** — источник данных о фильмах
+- **Tailwind CSS v4** — стилизация
+- **pnpm** — менеджер пакетов
+
+## Как запустить проект с нуля
+
+### 1. Клонировать репозиторий
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone https://github.com/<your-username>/ai-movie-finder.git
+cd ai-movie-finder
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. Установить pnpm (если ещё не установлен)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install -g pnpm
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 3. Установить зависимости
 
-## Learn More
+```bash
+pnpm install
+```
 
-To learn more about Next.js, take a look at the following resources:
+### 4. Запустить PostgreSQL
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Убедитесь, что у вас установлен [Docker](https://www.docker.com/).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+docker compose up -d
+```
 
-## Deploy on Vercel
+Будет запущен контейнер с PostgreSQL 17 и расширением pgvector на порту `5434`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### 5. Настроить переменные окружения
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Скопируйте файл `.env` (или создайте его вручную):
+
+```env
+DATABASE_URL="postgres://admin:password123@127.0.0.1:5434/movie_finder"
+OPENROUTER_API_KEY="sk-or-v1-..."
+TMDB_API_KEY="..."
+```
+
+Где взять ключи:
+
+- **OPENROUTER_API_KEY** — зарегистрируйтесь на [OpenRouter](https://openrouter.ai/) и создайте API-ключ
+- **TMDB_API_KEY** — зарегистрируйтесь на [TMDB](https://www.themoviedb.org/) и получите API-ключ в настройках аккаунта
+
+### 6. Сгенерировать и применить миграции
+
+```bash
+pnpm dlx drizzle-kit push
+```
+
+Эта команда создаст таблицу `movies` с поддержкой vector-поиска.
+
+### 7. Наполнить базу фильмами
+
+```bash
+pnpm dlx tsx db/seed.ts
+```
+
+Скрипт:
+
+1. Загружает популярные фильмы из TMDB (5 страниц)
+2. Генерирует для них векторные эмбеддинги через OpenRouter
+3. Сохраняет всё в PostgreSQL
+
+### 8. Запустить dev-сервер
+
+```bash
+pnpm dev
+```
+
+Откройте [http://localhost:3000](http://localhost:3000) в браузере.
+
+## Команды
+
+| Команда                        | Описание                               |
+| ------------------------------ | -------------------------------------- |
+| `pnpm dev`                     | Запуск dev-сервера                     |
+| `pnpm build`                   | Сборка для production                  |
+| `pnpm start`                   | Запуск production-сборки               |
+| `pnpm lint`                    | Проверка кода через ESLint             |
+| `docker compose up -d`         | Запуск PostgreSQL                      |
+| `pnpm dlx drizzle-kit push`    | Применить миграции БД                  |
+| `pnpm dlx tsx db/seed.ts`      | Наполнить БД фильмами                  |
+| `pnpm exec drizzle-kit studio` | Открыть визуальное отображение таблицы |
+
+## Как это работает
+
+1. Фильмы загружаются из TMDB и для каждого генерируется векторный эмбеддинг (1536-мерный) с помощью `text-embedding-3-small` через OpenRouter
+2. Эмбеддинги сохраняются в PostgreSQL с расширением pgvector
+3. Поиск происходит через косинусную близость между эмбеддингом запроса пользователя и эмбеддингами фильмов в базе
+4. HNSW-индекс на колонке `embedding` обеспечивает быстрый поиск даже на больших объёмах данных
